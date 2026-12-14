@@ -1,4 +1,4 @@
-# cmuh_spacesync_booking
+# spacesync_booking
 
 智慧空間預約管理系統（Vue 3 + Bootstrap 5 + Google Apps Script）。
 

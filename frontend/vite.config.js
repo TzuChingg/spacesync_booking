@@ -3,5 +3,5 @@ import vue from '@vitejs/plugin-vue'
 
 export default defineConfig({
   plugins: [vue()],
-  base: process.env.GITHUB_ACTIONS ? '/cmuh_spacesync_booking/' : './'
+  base: process.env.GITHUB_ACTIONS ? '/spacesync_booking/' : './'
 })
