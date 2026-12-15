@@ -61,10 +61,8 @@
                   @click="$emit('view-booking', cellInfo(day.date, h).booking)"
                 >
                   <div class="wk-title">
-                    <span v-if="cellInfo(day.date, h).overlapCount > 1" class="multi-badge">
-                      {{ t('timeline.multiBadge', { count: cellInfo(day.date, h).overlapCount }) }}
-                    </span>
-                    {{ cellInfo(day.date, h).booking.title }}
+                    <template v-if="activeRoom?.hasSubRooms && cellInfo(day.date, h).overlapCount > 1">{{ t('timeline.multiFull') }}</template>
+                    <template v-else>{{ cellInfo(day.date, h).booking.title }}</template>
                     <span v-if="cellInfo(day.date, h).booking.status === 'PENDING'">{{ t('timeline.pendingTag') }}</span>
                   </div>
                   <div class="wk-meta">

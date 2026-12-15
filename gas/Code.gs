@@ -181,7 +181,7 @@ function getPublicData_() {
 
   const data = {
     rev: settings.rev || String(Date.now()),
-    orgName: settings.orgName || '某教學單位',
+    orgName: settings.orgName || '示範大學教學空間中心',
     openMonthsCount: Number(settings.openMonthsCount || 3),
     minLeadWorkdays: settings.minLeadWorkdays !== undefined && settings.minLeadWorkdays !== '' ? Number(settings.minLeadWorkdays) : 0,
     contactExt: String(settings.contactExt || ''),

@@ -70,96 +70,106 @@
               </td>
             </tr>
 
-            <template v-for="room in rooms" :key="dInfo.date + '-' + room.roomId">
-              <tr :class="{ 'sp-row': room.restrictedUnit === 'SP_ONLY' }">
+            <template v-for="row in buildDayDisplayRows(dInfo.date)" :key="row.key">
+              <tr v-if="row.type === 'main'" :class="{ 'sp-row': row.room.restrictedUnit === 'SP_ONLY' }">
                 <td class="room-col sticky-col">
-                  <div class="room-name">{{ room.name }}</div>
+                  <div class="room-name">{{ row.room.name }}</div>
                   <button
-                    v-if="room.hasSubRooms"
+                    v-if="row.room.hasSubRooms"
                     class="expand-btn"
-                    @click="toggleExpand(dInfo.date, room.roomId)"
+                    @click="toggleExpand(dInfo.date, row.room.roomId)"
                   >
-                    {{ isExpanded(dInfo.date, room.roomId) ? t('timeline.collapseSub') : t('timeline.expandSub') }}
+                    {{ isExpanded(dInfo.date, row.room.roomId) ? t('timeline.collapseSub') : t('timeline.expandSub') }}
                   </button>
                 </td>
-                <template v-for="cell in buildRowCells(dInfo.date, room.roomId, null)" :key="cell.key">
-                  <td
-                    v-if="cell.booking"
-                    :colspan="cell.span"
-                    class="bk-cell"
-                    :class="{
-                      'pending-stripe': cell.hasPending || cell.booking.status === 'PENDING',
-                      'sp-cell': room.restrictedUnit === 'SP_ONLY',
-                      'my-cell': cell.hasMine
-                    }"
-                    @click="handleBookingCellClick(dInfo.date, room, cell)"
-                  >
-                    <div class="bk-title">
-                      <span v-if="cell.overlapCount > 1" class="multi-badge">{{ t('timeline.multiBadge', { count: cell.overlapCount }) }}</span>
-                      {{ cell.booking.title }}
-                      <span v-if="cell.booking.status === 'PENDING'">{{ t('timeline.pendingTag') }}</span>
-                    </div>
-                    <div class="bk-meta">
-                      {{ (room.hasSubRooms && cell.overlapCount > 1) ? t('timeline.subDetailHint') : `${cell.booking.unit} · ${cell.booking.borrowerName}` }}
-                    </div>
-                  </td>
-                  <td
-                    v-else
-                    class="slot-cell"
-                    :class="{
-                      'slot-disabled': !(isStaffMode || room.allowOnline) || isLeadLocked(dInfo.date) || Boolean(closedReasonAt(room.roomId, dInfo.date, cell.hour)),
-                      'slot-selected': isCellSelected(dInfo.date, room.roomId, null, cell.hour)
-                    }"
-                    :title="cellDisabledTitle(room.roomId, dInfo.date, cell.hour)"
-                    @mousedown="(isStaffMode || room.allowOnline) && !isLeadLocked(dInfo.date) && !closedReasonAt(room.roomId, dInfo.date, cell.hour) && startDrag(dInfo.date, room.roomId, null, cell.hour)"
-                    @mouseenter="!isLeadLocked(dInfo.date) && !closedReasonAt(room.roomId, dInfo.date, cell.hour) && onDragEnter(dInfo.date, room.roomId, null, cell.hour)"
-                  >
-                    <span v-if="closedReasonAt(room.roomId, dInfo.date, cell.hour)" class="closed-mini">{{ t('timeline.closedMini') }}</span>
-                  </td>
-                </template>
-              </tr>
-
-              <!-- 展開 OSCE 子空間 -->
-              <template v-if="room.hasSubRooms && isExpanded(dInfo.date, room.roomId)">
-                <tr v-for="sub in parseSubRooms(room)" :key="`${dInfo.date}-${room.roomId}-${sub.id}`" class="sub-row">
-                  <td class="room-col sticky-col sub-name">
-                    ↳ {{ sub.label }}
-                    <span v-if="!sub.open" class="sub-closed">{{ t('timeline.notOpen') }}</span>
-                  </td>
-                  <template v-for="cell in buildRowCells(dInfo.date, room.roomId, sub.id)" :key="cell.key">
+                <template v-for="cell in row.cells" :key="cell.key">
+                  <template v-if="!cell.skip">
                     <td
                       v-if="cell.booking"
                       :colspan="cell.span"
+                      :rowspan="cell.rowspan"
                       class="bk-cell"
                       :class="{
                         'pending-stripe': cell.hasPending || cell.booking.status === 'PENDING',
+                        'partial-cell': cell.isPartial,
+                        'sp-cell': row.room.restrictedUnit === 'SP_ONLY',
                         'my-cell': cell.hasMine
                       }"
-                      @click="$emit('view-booking', cell.booking)"
+                      :title="cell.tooltip"
+                      @click="handleBookingCellClick(dInfo.date, row.room, cell)"
                     >
                       <div class="bk-title">
-                        <span v-if="cell.overlapCount > 1" class="multi-badge">{{ t('timeline.multiBadge', { count: cell.overlapCount }) }}</span>
-                        {{ cell.booking.title }}
+                        <span v-if="cell.isPartial" class="partial-badge">{{ t('timeline.partialBadge', { count: cell.remainingCount }) }}</span>
+                        <template v-if="cell.isPartial && cell.overlapCount > 1">{{ t('timeline.clickToExpand') }}</template>
+                        <template v-else-if="!cell.isPartial && row.room.hasSubRooms && cell.overlapCount > 1">{{ t('timeline.multiFull') }}</template>
+                        <template v-else>{{ cell.booking.title }}</template>
                         <span v-if="cell.booking.status === 'PENDING'">{{ t('timeline.pendingTag') }}</span>
                       </div>
-                      <div class="bk-meta">{{ cell.booking.unit }}</div>
+                      <div class="bk-meta">
+                        <template v-if="cell.isPartial && cell.overlapCount > 1">{{ cell.booking.title }}</template>
+                        <template v-else-if="!cell.isPartial && row.room.hasSubRooms && cell.overlapCount > 1">{{ t('timeline.clickToExpand') }}</template>
+                        <template v-else>{{ `${cell.booking.unit} · ${cell.booking.borrowerName}` }}</template>
+                      </div>
                     </td>
                     <td
                       v-else
                       class="slot-cell"
                       :class="{
-                        'slot-disabled': !(isStaffMode || sub.open) || isLeadLocked(dInfo.date) || Boolean(closedReasonAt(room.roomId, dInfo.date, cell.hour)),
-                        'slot-selected': isCellSelected(dInfo.date, room.roomId, sub.id, cell.hour)
+                        'slot-disabled': !(isStaffMode || row.room.allowOnline) || isLeadLocked(dInfo.date) || Boolean(closedReasonAt(row.room.roomId, dInfo.date, cell.hour)),
+                        'slot-selected': isCellSelected(dInfo.date, row.room.roomId, null, cell.hour)
                       }"
-                      :title="cellDisabledTitle(room.roomId, dInfo.date, cell.hour)"
-                      @mousedown="(isStaffMode || sub.open) && !isLeadLocked(dInfo.date) && !closedReasonAt(room.roomId, dInfo.date, cell.hour) && startDrag(dInfo.date, room.roomId, sub.id, cell.hour)"
-                      @mouseenter="!isLeadLocked(dInfo.date) && !closedReasonAt(room.roomId, dInfo.date, cell.hour) && onDragEnter(dInfo.date, room.roomId, sub.id, cell.hour)"
+                      :title="cellDisabledTitle(row.room.roomId, dInfo.date, cell.hour)"
+                      @mousedown="(isStaffMode || row.room.allowOnline) && !isLeadLocked(dInfo.date) && !closedReasonAt(row.room.roomId, dInfo.date, cell.hour) && startDrag(dInfo.date, row.room.roomId, null, cell.hour)"
+                      @mouseenter="!isLeadLocked(dInfo.date) && !closedReasonAt(row.room.roomId, dInfo.date, cell.hour) && onDragEnter(dInfo.date, row.room.roomId, null, cell.hour)"
                     >
-                      <span v-if="closedReasonAt(room.roomId, dInfo.date, cell.hour)" class="closed-mini">{{ t('timeline.closedMini') }}</span>
+                      <span v-if="closedReasonAt(row.room.roomId, dInfo.date, cell.hour)" class="closed-mini">{{ t('timeline.closedMini') }}</span>
                     </td>
                   </template>
-                </tr>
-              </template>
+                </template>
+              </tr>
+
+              <!-- 展開 OSCE 子空間 -->
+              <tr v-else class="sub-row">
+                <td class="room-col sticky-col sub-name">
+                  ↳ {{ row.sub.label }}
+                  <span v-if="!row.sub.open" class="sub-closed">{{ t('timeline.notOpen') }}</span>
+                </td>
+                <template v-for="cell in row.cells" :key="cell.key">
+                  <template v-if="!cell.skip">
+                    <td
+                      v-if="cell.booking"
+                      :colspan="cell.span"
+                      :rowspan="cell.rowspan"
+                      class="bk-cell"
+                      :class="{
+                        'pending-stripe': cell.hasPending || cell.booking.status === 'PENDING',
+                        'my-cell': cell.hasMine
+                      }"
+                      :title="cell.tooltip"
+                      @click="$emit('view-booking', cell.booking)"
+                    >
+                      <div class="bk-title">
+                        {{ cell.booking.title }}
+                        <span v-if="cell.booking.status === 'PENDING'">{{ t('timeline.pendingTag') }}</span>
+                      </div>
+                      <div class="bk-meta">{{ cell.booking.unit }} · {{ cell.booking.borrowerName }}</div>
+                    </td>
+                    <td
+                      v-else
+                      class="slot-cell"
+                      :class="{
+                        'slot-disabled': !(isStaffMode || row.sub.open) || isLeadLocked(dInfo.date) || Boolean(closedReasonAt(row.room.roomId, dInfo.date, cell.hour)),
+                        'slot-selected': isCellSelected(dInfo.date, row.room.roomId, row.sub.id, cell.hour)
+                      }"
+                      :title="cellDisabledTitle(row.room.roomId, dInfo.date, cell.hour)"
+                      @mousedown="(isStaffMode || row.sub.open) && !isLeadLocked(dInfo.date) && !closedReasonAt(row.room.roomId, dInfo.date, cell.hour) && startDrag(dInfo.date, row.room.roomId, row.sub.id, cell.hour)"
+                      @mouseenter="!isLeadLocked(dInfo.date) && !closedReasonAt(row.room.roomId, dInfo.date, cell.hour) && onDragEnter(dInfo.date, row.room.roomId, row.sub.id, cell.hour)"
+                    >
+                      <span v-if="closedReasonAt(row.room.roomId, dInfo.date, cell.hour)" class="closed-mini">{{ t('timeline.closedMini') }}</span>
+                    </td>
+                  </template>
+                </template>
+              </tr>
             </template>
           </template>
         </tbody>
@@ -437,6 +447,9 @@ function bookingsForRoom(dateStr, roomId, subRoomId = null) {
 
 function buildRowCells(dateStr, roomId, subRoomId) {
   const list = bookingsForRoom(dateStr, roomId, subRoomId)
+  const room = props.rooms.find((r) => r.roomId === roomId)
+  const allSubs = room?.hasSubRooms ? parseSubRooms(room) : []
+  const targetSubs = isStaffMode.value ? allSubs : allSubs.filter((s) => s.open)
   const cells = []
   let h = 7
   while (h < 24) {
@@ -451,27 +464,122 @@ function buildRowCells(dateStr, roomId, subRoomId) {
       })
       const span = Math.max(1, nextChange - h)
       const pendingMatch = matches.find((m) => m.status === 'PENDING')
-      const displayBooking = (subRoomId !== null && pendingMatch) ? pendingMatch : matches[0]
+      const myMatch = matches.find((m) => myBookingIds.value.has(m.bookingId))
+      const displayBooking = myMatch || (subRoomId !== null && pendingMatch ? pendingMatch : matches[0])
+
+      let isPartial = false
+      let remainingCount = 0
+      let freeSubs = []
+      if (subRoomId === null && room?.hasSubRooms && targetSubs.length > 0) {
+        const occSet = new Set()
+        let hasWholeRoom = false
+        matches.forEach((b) => {
+          if (!b.subRooms || b.subRooms.length === 0) hasWholeRoom = true
+          else b.subRooms.forEach((id) => occSet.add(id))
+        })
+        if (!hasWholeRoom) {
+          freeSubs = targetSubs.filter((s) => !occSet.has(s.id))
+          remainingCount = freeSubs.length
+          isPartial = remainingCount > 0
+        }
+      }
+
+      const tipLines = [`${pad2(h)}:00-${pad2(nextChange)}:00`]
+      matches.forEach((b) => {
+        const subText = b.subRooms?.length
+          ? b.subRooms.map((id) => `${t('detail.subPrefix')}${pad2(id)}`).join(', ')
+          : (room?.hasSubRooms ? t('week.allSub') : '')
+        const prefix = subText ? `[${subText}] ` : ''
+        const pTag = b.status === 'PENDING' ? ` ${t('timeline.pendingTag')}` : ''
+        tipLines.push(`• ${prefix}${b.title} (${b.unit} · ${b.borrowerName})${pTag}`)
+      })
+      if (isPartial) {
+        tipLines.push(t('timeline.freeSubsTooltip', { list: freeSubs.map((s) => pad2(s.id)).join(', ') }))
+      }
+
       cells.push({
         key: `${dateStr}-${h}-bk-${displayBooking.bookingId}`,
         booking: displayBooking,
         hasPending: matches.some((m) => m.status === 'PENDING'),
         hasMine: matches.some((m) => myBookingIds.value.has(m.bookingId)),
+        isPartial,
+        remainingCount,
+        tooltip: tipLines.join('\n'),
         overlapCount: matches.length,
         span,
         hour: h
       })
       h += span
     } else {
-      cells.push({ key: `${dateStr}-${h}-empty`, booking: null, hasPending: false, overlapCount: 0, span: 1, hour: h })
+      cells.push({ key: `${dateStr}-${h}-empty`, booking: null, hasPending: false, isPartial: false, remainingCount: 0, tooltip: '', overlapCount: 0, span: 1, hour: h })
       h += 1
     }
   }
   return cells
 }
 
+function canMergeVertical(rowA, cellA, rowB, cellB) {
+  if (!rowA || !rowB || rowA.mergeGroup !== rowB.mergeGroup) return false
+  if (!cellA?.booking || !cellB?.booking || cellA.skip || cellB.skip) return false
+  if (cellA.hour !== cellB.hour || cellA.span !== cellB.span) return false
+  if (cellA.isPartial || cellB.isPartial || cellA.overlapCount !== 1 || cellB.overlapCount !== 1) return false
+  const a = cellA.booking
+  const b = cellB.booking
+  if (a.bookingId === b.bookingId) return true
+  return (
+    a.title === b.title &&
+    a.unit === b.unit &&
+    a.borrowerName === b.borrowerName &&
+    a.status === b.status
+  )
+}
+
+function buildDayDisplayRows(dateStr) {
+  const rows = []
+  props.rooms.forEach((room) => {
+    const exp = room.hasSubRooms && isExpanded(dateStr, room.roomId)
+    rows.push({
+      type: 'main',
+      key: `${dateStr}-${room.roomId}`,
+      room,
+      sub: null,
+      mergeGroup: exp ? `exp-${room.roomId}` : (room.restrictedUnit === 'SP_ONLY' ? `sp-${room.roomId}` : 'main'),
+      cells: buildRowCells(dateStr, room.roomId, null)
+    })
+    if (exp) {
+      parseSubRooms(room).forEach((sub) => {
+        rows.push({
+          type: 'sub',
+          key: `${dateStr}-${room.roomId}-${sub.id}`,
+          room,
+          sub,
+          mergeGroup: `sub-${room.roomId}`,
+          cells: buildRowCells(dateStr, room.roomId, sub.id)
+        })
+      })
+    }
+  })
+
+  for (let i = 0; i < rows.length; i++) {
+    for (const cell of rows[i].cells) {
+      cell.rowspan = 1
+      if (!cell.booking || cell.skip) continue
+      for (let j = i + 1; j < rows.length; j++) {
+        const nextCell = rows[j].cells.find((c) => c.hour === cell.hour)
+        if (canMergeVertical(rows[i], cell, rows[j], nextCell)) {
+          cell.rowspan += 1
+          nextCell.skip = true
+        } else {
+          break
+        }
+      }
+    }
+  }
+  return rows
+}
+
 function handleBookingCellClick(dateStr, room, cell) {
-  if (room.hasSubRooms && cell.overlapCount > 1) {
+  if (room.hasSubRooms && (cell.isPartial || cell.overlapCount > 1)) {
     expandedRooms[dateStr + '-' + room.roomId] = true
     return
   }
@@ -716,6 +824,7 @@ thead .sticky-col {
   padding: 4px 6px;
   line-height: 1.3;
   cursor: pointer;
+  vertical-align: middle;
 }
 .bk-cell:hover {
   filter: brightness(1.12);
@@ -724,6 +833,21 @@ thead .sticky-col {
   background: var(--sp-bg);
   border-color: var(--sp-line);
   color: var(--sp-ink);
+}
+.bk-cell.partial-cell:not(.pending-stripe):not(.my-cell) {
+  background: rgba(74, 142, 178, 0.22);
+  border: 1px dashed var(--booked-line);
+  color: var(--ink);
+}
+.partial-badge {
+  display: inline-block;
+  background: var(--ok);
+  color: #071b10;
+  font-size: 11px;
+  font-weight: 800;
+  padding: 0 5px;
+  border-radius: 4px;
+  margin-right: 4px;
 }
 .bk-cell.my-cell:not(.pending-stripe) {
   background: var(--my-bg);
@@ -753,6 +877,9 @@ thead .sticky-col {
 .bk-meta {
   font-size: 11px;
   opacity: 0.85;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .mobile-cards {
   display: none;
