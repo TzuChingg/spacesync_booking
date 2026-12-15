@@ -20,6 +20,7 @@
           <button v-if="isAdmin" class="btn sm" :class="tab === 'closed' ? '' : 'secondary'" @click="loadClosed">{{ t('admin.closedTab') }}</button>
           <button class="btn sm" :class="tab === 'stats' ? '' : 'secondary'" @click="loadStats">{{ t('admin.statsTab') }}</button>
           <button v-if="isAdmin" class="btn sm" :class="tab === 'settings' ? '' : 'secondary'" @click="loadSettings">{{ t('admin.settingsTab') }}</button>
+          <button v-if="isSuperAdmin" class="btn sm" :class="tab === 'staff' ? '' : 'secondary'" @click="loadStaff">{{ t('admin.staffTab') }}</button>
           <!-- 後續再開放：同步 Google 日曆
           <button class="btn sm ghost" :disabled="loading" @click="syncCalendar">{{ t('admin.syncCal') }}</button>
           -->
@@ -247,6 +248,60 @@
           </div>
         </form>
       </div>
+
+      <!-- 7. 人員權限管理 (僅 superadmin) -->
+      <div v-if="tab === 'staff'">
+        <form class="inline-form mb-3" @submit.prevent="addStaff">
+          <input v-model="newStaff.empId" class="input" :placeholder="t('admin.staffEmpIdPlaceholder')" required />
+          <input v-model="newStaff.name" class="input" :placeholder="t('admin.staffNamePlaceholder')" required />
+          <input v-model="newStaff.unit" class="input" :placeholder="t('admin.staffUnitPlaceholder')" />
+          <input v-model="newStaff.email" type="email" class="input" :placeholder="t('admin.staffEmailPlaceholder')" />
+          <select v-model="newStaff.role" class="select">
+            <option value="user">{{ t('profile.roles.user') }}</option>
+            <option value="staff">{{ t('profile.roles.staff') }}</option>
+            <option value="admin">{{ t('profile.roles.admin') }}</option>
+            <option value="superadmin">{{ t('profile.roles.superadmin') }}</option>
+          </select>
+          <input v-model="newStaff.password" type="password" class="input" :placeholder="t('admin.staffPasswordPlaceholder')" />
+          <button class="btn sm" type="submit" :disabled="loading">{{ t('admin.staffAddBtn') }}</button>
+        </form>
+
+        <div class="muted mb-2">{{ t('admin.staffListTitle', { count: staffList.length }) }}</div>
+        <div class="list">
+          <div v-for="s in staffList" :key="s.empId" class="list-row">
+            <div>
+              <strong>{{ s.empId }} · {{ s.name }}</strong>
+              <span v-if="s.empId === user?.empId" class="muted"> {{ t('admin.staffSelfTag') }}</span>
+              <span class="badge ms-2" :class="s.isActive ? 'ok' : 'danger'">
+                {{ s.isActive ? t('admin.staffActive') : t('admin.staffDisabled') }}
+              </span>
+              <div class="muted">{{ s.unit || '-' }} · {{ s.email || '-' }}</div>
+            </div>
+            <div class="row-actions">
+              <select
+                class="select"
+                :value="s.role"
+                :disabled="loading || s.empId === user?.empId"
+                @change="updateStaffRole(s, $event.target.value)"
+              >
+                <option value="user">{{ t('profile.roles.user') }}</option>
+                <option value="staff">{{ t('profile.roles.staff') }}</option>
+                <option value="admin">{{ t('profile.roles.admin') }}</option>
+                <option value="superadmin">{{ t('profile.roles.superadmin') }}</option>
+              </select>
+              <button
+                type="button"
+                class="btn sm"
+                :class="s.isActive ? 'danger' : 'secondary'"
+                :disabled="loading || s.empId === user?.empId"
+                @click="toggleStaffActive(s)"
+              >
+                {{ s.isActive ? t('admin.staffDisableBtn') : t('admin.staffEnableBtn') }}
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
     </section>
 
     <!-- Bootstrap 5 操作確認／駁回彈窗 -->
@@ -310,7 +365,7 @@ import { useI18n } from '../composables/useI18n'
 import { usePublicData } from '../composables/usePublicData'
 
 const { t } = useI18n()
-const { token, user, isScheduler, isAdmin, logout, refreshMyBookingIds } = useAuth()
+const { token, user, isScheduler, isAdmin, isSuperAdmin, logout, refreshMyBookingIds } = useAuth()
 const { publicData, loadData } = usePublicData()
 const loading = ref(false)
 const loadingText = ref('')
@@ -322,6 +377,8 @@ const HOURS = Array.from({ length: 17 }, (_, i) => i + 7)
 const roomsList = ref([])
 const bookingsList = ref([])
 const closedList = ref([])
+const staffList = ref([])
+const newStaff = reactive({ empId: '', name: '', unit: '', email: '', role: 'user', password: '' })
 const scheduleDateFilter = ref(getTodayStr())
 const msg = ref('')
 const errMsg = ref('')
@@ -966,6 +1023,67 @@ async function syncCalendar() {
     try {
       const res = await gasPost('syncCalendar', {}, token.value)
       msg.value = t('admin.msgSyncedCal', { count: res.synced })
+    } catch (err) {
+      errMsg.value = err.message
+    }
+  })
+}
+
+async function loadStaff() {
+  tab.value = 'staff'
+  clearAlerts()
+  await runWithLoading(t('admin.loadingStaff'), async () => {
+    try {
+      staffList.value = await gasPost('manageStaff', { op: 'list' }, token.value)
+    } catch (err) {
+      errMsg.value = err.message
+    }
+  })
+}
+
+async function addStaff() {
+  clearAlerts()
+  await runWithLoading(t('admin.loadingStaffSave'), async () => {
+    try {
+      await gasPost('manageStaff', {
+        op: 'add',
+        empId: newStaff.empId.trim(),
+        name: newStaff.name.trim(),
+        unit: newStaff.unit.trim(),
+        email: newStaff.email.trim(),
+        role: newStaff.role,
+        password: newStaff.password
+      }, token.value)
+      msg.value = t('admin.msgStaffAdded', { empId: newStaff.empId.trim() })
+      Object.assign(newStaff, { empId: '', name: '', unit: '', email: '', role: 'user', password: '' })
+      staffList.value = await gasPost('manageStaff', { op: 'list' }, token.value)
+    } catch (err) {
+      errMsg.value = err.message
+    }
+  })
+}
+
+async function updateStaffRole(staff, newRole) {
+  clearAlerts()
+  await runWithLoading(t('admin.loadingStaffSave'), async () => {
+    try {
+      await gasPost('manageStaff', { op: 'updateRole', empId: staff.empId, role: newRole }, token.value)
+      msg.value = t('admin.msgStaffRoleUpdated', { empId: staff.empId, role: t('profile.roles.' + newRole) })
+      staffList.value = await gasPost('manageStaff', { op: 'list' }, token.value)
+    } catch (err) {
+      errMsg.value = err.message
+      staffList.value = await gasPost('manageStaff', { op: 'list' }, token.value)
+    }
+  })
+}
+
+async function toggleStaffActive(staff) {
+  clearAlerts()
+  await runWithLoading(t('admin.loadingStaffSave'), async () => {
+    try {
+      await gasPost('manageStaff', { op: 'toggle', empId: staff.empId, isActive: !staff.isActive }, token.value)
+      msg.value = t('admin.msgStaffToggled', { empId: staff.empId })
+      staffList.value = await gasPost('manageStaff', { op: 'list' }, token.value)
     } catch (err) {
       errMsg.value = err.message
     }

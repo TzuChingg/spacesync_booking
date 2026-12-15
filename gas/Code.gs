@@ -876,27 +876,69 @@ function updateSystemSettings_(payload, session) {
 }
 
 function manageStaff_(payload, session) {
+  const validRoles = ['user', 'staff', 'admin', 'superadmin'];
   if (payload.op === 'list') {
     return getSheetRows_('Staff').map(function (s) {
-      return { empId: s.empId, name: s.name, email: s.email, role: s.role, isActive: toBool_(s.isActive) };
+      return {
+        empId: s.empId,
+        name: s.name,
+        email: s.email,
+        role: s.role,
+        isActive: toBool_(s.isActive),
+        unit: s.unit || ''
+      };
     });
   }
   if (payload.op === 'add') {
-    appendRowObj_('Staff', {
-      empId: payload.empId,
-      name: payload.name,
-      email: payload.email,
-      role: payload.role || 'staff',
-      passwordHash: '',
-      isActive: true,
-      createdAt: new Date().toISOString()
+    const empId = String(payload.empId || '').trim();
+    const name = String(payload.name || '').trim();
+    const role = String(payload.role || 'user').trim();
+    if (!empId || !name) {
+      throw createError_('VALIDATION_ERROR', '員工編號與姓名為必填欄位。');
+    }
+    if (validRoles.indexOf(role) === -1) {
+      throw createError_('VALIDATION_ERROR', '無效的角色類型：' + role);
+    }
+    const existing = getSheetRows_('Staff').some(function (s) {
+      return String(s.empId || '').trim().toUpperCase() === empId.toUpperCase();
     });
-    writeAudit_(session.empId, 'ADD_STAFF', payload.empId, { role: payload.role }, '');
-    return { added: payload.empId };
+    if (existing) {
+      throw createError_('DUPLICATE_STAFF', '員工編號已存在：' + empId);
+    }
+    const pw = String(payload.password || '').trim();
+    appendRowObj_('Staff', {
+      empId: empId,
+      name: name,
+      email: String(payload.email || '').trim(),
+      role: role,
+      passwordHash: pw ? hashText_(empId + ':' + pw) : '',
+      isActive: true,
+      createdAt: new Date().toISOString(),
+      unit: String(payload.unit || '').trim()
+    });
+    writeAudit_(session.empId, 'ADD_STAFF', empId, { role: role, unit: payload.unit || '' }, '');
+    return { added: empId };
+  }
+  if (payload.op === 'updateRole') {
+    const empId = String(payload.empId || '').trim();
+    const role = String(payload.role || '').trim();
+    if (!empId || validRoles.indexOf(role) === -1) {
+      throw createError_('VALIDATION_ERROR', '請提供有效的員工編號與角色。');
+    }
+    if (empId === session.empId && role !== 'superadmin') {
+      throw createError_('FORBIDDEN', '不可變更目前登入中最高管理員（本人）的權限。');
+    }
+    updateRowByPk_('Staff', 'empId', empId, { role: role });
+    writeAudit_(session.empId, 'UPDATE_STAFF_ROLE', empId, { role: role }, '');
+    return { empId: empId, role: role };
   }
   if (payload.op === 'toggle') {
-    updateRowByPk_('Staff', 'empId', payload.empId, { isActive: Boolean(payload.isActive) });
-    writeAudit_(session.empId, 'TOGGLE_STAFF', payload.empId, { isActive: Boolean(payload.isActive) }, '');
+    const empId = String(payload.empId || '').trim();
+    if (empId === session.empId && !Boolean(payload.isActive)) {
+      throw createError_('FORBIDDEN', '不可停用目前登入中最高管理員（本人）帳號。');
+    }
+    updateRowByPk_('Staff', 'empId', empId, { isActive: Boolean(payload.isActive) });
+    writeAudit_(session.empId, 'TOGGLE_STAFF', empId, { isActive: Boolean(payload.isActive) }, '');
     return { updated: true };
   }
   throw createError_('INVALID_OP', '不支援的操作類型');
